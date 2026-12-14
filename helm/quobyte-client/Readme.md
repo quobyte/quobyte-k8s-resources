@@ -16,6 +16,36 @@ To see all available chart values for the Quobyte client Helm chart:
 helm show values oci://quay.io/quobyte/charts/quobyte-client
 ``` 
 
+## Customizing labels, annotations and the pod spec
+
+| Value | Purpose |
+|---|---|
+| `commonLabels` / `commonAnnotations` | Added to every rendered resource (and the pods) |
+| `daemonset.labels` / `daemonset.annotations` | Only on the DaemonSet object |
+| `podLabels` / `podAnnotations` | Only on the client pods |
+| `image.repository` / `image.tag` / `image.digest` / `image.pullPolicy` | Client image (tag defaults to `appVersion`). `quobyte.clientImage` still works and overrides these |
+| `daemonset.updateStrategy` | e.g. `{type: OnDelete}`. A rolling update restarts the FUSE mount on every node |
+| `priorityClassName` | `system-node-critical` is recommended for a node storage agent |
+| `quobyte.hostnameSuffix` | Announce the client as `<node><suffix>`, falling back to the host IP if it does not resolve |
+| `quobyte.httpPort` / `quobyte.httpBindPodIP` / `quobyte.memlockLimit` / `quobyte.logLevel` | Client runtime options |
+| `extraEnv` / `extraEnvFrom` / `extraVolumes` / `extraVolumeMounts` / `extraInitContainers` | Extend the pod spec |
+| `securityContext` / `podSecurityContext` / `startupProbe` / `readinessProbe` / `livenessProbe` | Override the defaults |
+| `metrics.prometheusAnnotations` / `metrics.podMonitor.*` | Prometheus scrape annotations and an optional prometheus-operator `PodMonitor` |
+
+All resources carry the recommended `app.kubernetes.io/*` labels. The DaemonSet
+selector stays `role: client` and the name stays `quobyte-client-ds`, because
+selectors are immutable and a renamed DaemonSet would compete for the same
+hostPort and mount point.
+
+See [`ci/full-values.yaml`](ci/full-values.yaml) for an example that uses most options.
+
+## Development
+
+Templates are formatted with [helmfmt](https://github.com/digitalstudium/helmfmt)
+(`helmfmt helm/quobyte-client`, or via `pre-commit install`). CI runs `helm lint`,
+`helmfmt --check` and [kube-score](https://github.com/zegl/kube-score) on the
+rendered chart.
+
 ## Restrict client pods to a single NUMA node
 
 1. Enable following feature gates in the kubelet configuration on all the k8s hosts

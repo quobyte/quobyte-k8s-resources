@@ -1,75 +1,164 @@
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
-  name: quobyte-client-ds
-  namespace: {{ $.Release.Namespace }}
+  name: {{ include "quobyte-client.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "quobyte-client.labels" . | nindent 4 }}
+    {{- with .Values.daemonset.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with (merge (dict) .Values.daemonset.annotations .Values.commonAnnotations) }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   selector:
     matchLabels:
-      role: client
+      {{- include "quobyte-client.selectorLabels" . | nindent 6 }}
+  {{- with .Values.daemonset.updateStrategy }}
+  updateStrategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.daemonset.minReadySeconds }}
+  minReadySeconds: {{ . }}
+  {{- end }}
+  {{- if not (kindIs "invalid" .Values.daemonset.revisionHistoryLimit) }}
+  revisionHistoryLimit: {{ .Values.daemonset.revisionHistoryLimit }}
+  {{- end }}
   template:
     metadata:
+      {{- $podAnnotations := merge (dict) .Values.podAnnotations .Values.commonAnnotations }}
+      {{- if .Values.metrics.prometheusAnnotations }}
+        {{- $_ := set $podAnnotations "prometheus.io/scrape" "true" }}
+        {{- $_ := set $podAnnotations "prometheus.io/path" "/prometheus" }}
+        {{- $_ := set $podAnnotations "prometheus.io/port" (toString .Values.quobyte.httpPort) }}
+      {{- end }}
+      {{- with $podAnnotations }}
       annotations:
-        prometheus.io/scrape: 'true'
-        prometheus.io/path: '/prometheus'
-        prometheus.io/port: '55000'
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       labels:
-        role: client
+        {{- include "quobyte-client.selectorLabels" . | nindent 8 }}
+        {{- include "quobyte-client.labels" . | nindent 8 }}
         version: {{ .Values.quobyte.clientVersion | quote }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
     spec:
-      {{- if .Values.schedulerName }}
-      schedulerName: {{ .Values.schedulerName | quote }}
+      {{- with .Values.schedulerName }}
+      schedulerName: {{ . | quote }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      serviceAccountName: {{ include "quobyte-client.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if not (kindIs "invalid" .Values.terminationGracePeriodSeconds) }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- end }}
+      {{- with .Values.extraInitContainers }}
+      initContainers:
+        {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
       - name: quobyte-client
-        image: {{ .Values.quobyte.clientImage | quote }} 
-        imagePullPolicy: {{ .Values.quobyte.clientImagePullPolicy | quote }} 
+        image: {{ include "quobyte-client.image" . | quote }}
+        imagePullPolicy: {{ include "quobyte-client.imagePullPolicy" . | quote }}
         env:
           - name: QUOBYTE_CLIENT_LOG_LEVEL
-            value: INFO
+            value: {{ .Values.quobyte.logLevel | quote }}
           - name: QUOBYTE_REGISTRY
             # Your Quobyte registry endpoint
-            value:  {{ .Values.quobyte.registry | quote }}
+            value: {{ required "quobyte.registry is required" .Values.quobyte.registry | quote }}
           - name: QUOBYTE_MOUNT_POINT
             # Corresponding volume mount must be one directory below this path
             # Example volumeMount is : /mnt/quobyte and clientMountPoint is /mnt/quobyte/mounts
-            value:  {{ .Values.quobyte.clientMountPoint | quote }}
+            value: {{ .Values.quobyte.clientMountPoint | quote }}
           - name: QUOBYTE_CLIENT_OPTS
             value: {{ .Values.quobyte.clientOptions | quote }}
           # Enabling access keys requires Quobyte version 3.0 or later
           - name: ENABLE_ACCESS_KEYS
-            value: {{ .Values.quobyte.enableAccessKeys | quote }}  
+            value: {{ .Values.quobyte.enableAccessKeys | quote }}
+          - name: QUOBYTE_HTTP_PORT
+            value: {{ .Values.quobyte.httpPort | quote }}
+          - name: QUOBYTE_MEMLOCK_LIMIT
+            value: {{ .Values.quobyte.memlockLimit | quote }}
+          - name: QUOBYTE_HOSTNAME_SUFFIX
+            value: {{ .Values.quobyte.hostnameSuffix | quote }}
           - name: NODENAME
             valueFrom:
               fieldRef:
                 fieldPath: spec.nodeName
+          - name: HOST_IP
+            valueFrom:
+              fieldRef:
+                fieldPath: status.hostIP
+          {{- if .Values.quobyte.httpBindPodIP }}
           - name: MY_POD_IP
             valueFrom:
               fieldRef:
                 fieldPath: status.podIP
+          {{- end }}
+          {{- with .Values.extraEnv }}
+          {{- toYaml . | nindent 10 }}
+          {{- end }}
+        {{- with .Values.extraEnvFrom }}
+        envFrom:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
         ports:
           - name: http-port
-            containerPort: 55000
-            hostPort: 55000
+            containerPort: {{ .Values.quobyte.httpPort }}
+            hostPort: {{ .Values.quobyte.httpPort }}
             protocol: TCP
+        {{- with .Values.startupProbe }}
+        startupProbe:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with .Values.readinessProbe }}
         readinessProbe:
-          timeoutSeconds: 5
-          httpGet:
-            port: 55000
-            path: /
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with .Values.livenessProbe }}
         livenessProbe:
-          initialDelaySeconds: 30
-          timeoutSeconds: 5
-          httpGet:
-            port: 55000
-            path: /
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with .Values.resources }}
         resources:
-          {{- toYaml .Values.resources | nindent 12 }}
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
         command:
           - /bin/bash
           - -xec
           - |
-            ulimit -l 10000000
+            ulimit -l ${QUOBYTE_MEMLOCK_LIMIT}
+
+            # Announce the node under a resolvable FQDN if a suffix is configured,
+            # falling back to the host IP when the name does not resolve.
+            CLIENT_HOSTNAME="${NODENAME}"
+            if [[ -n "${QUOBYTE_HOSTNAME_SUFFIX}" ]]; then
+              CLIENT_HOSTNAME="${NODENAME}${QUOBYTE_HOSTNAME_SUFFIX}"
+              if ! getent hosts "${CLIENT_HOSTNAME}" >/dev/null 2>&1; then
+                echo "WARNING: ${CLIENT_HOSTNAME} does not resolve; announcing ${HOST_IP} instead."
+                CLIENT_HOSTNAME="${HOST_IP}"
+              fi
+            fi
+            echo "announcing as: ${CLIENT_HOSTNAME} (node ${NODENAME})"
+
+            HTTP_BIND_OPTS=""
+            if [[ -n "${MY_POD_IP:-}" ]]; then
+              HTTP_BIND_OPTS="--http-bind-address ${MY_POD_IP}"
+            fi
+
             ENABLE_ACCESS_CONTEXTS=""
             if [[ ${ENABLE_ACCESS_KEYS} = true ]]; then
               ENABLE_ACCESS_CONTEXTS="--enable-access-contexts --no-default-permissions"
@@ -77,7 +166,7 @@ spec:
             if cut -d" " -f2 /proc/self/mounts | grep -q ${QUOBYTE_MOUNT_POINT}; then
               umount -l ${QUOBYTE_MOUNT_POINT}
             fi
-            mkdir -p /root/.quobyte ${QUOBYTE_MOUNT_POINT} 
+            mkdir -p /root/.quobyte ${QUOBYTE_MOUNT_POINT}
             if find "${QUOBYTE_MOUNT_POINT}/" -mindepth 1 -print -quit 2>/dev/null | grep -q .; then
                 echo "POLLUTED MOUNT POINT DETECTED! Cannot use $QUOBYTE_MOUNT_POINT as a mount point."
                 echo "Please remove all files and directories from $QUOBYTE_MOUNT_POINT and "
@@ -87,26 +176,33 @@ spec:
               # other processes cannot write data to this dir.
               chattr +i ${QUOBYTE_MOUNT_POINT} || \
                 echo "WARNING: The local filesystem does not support IMMUTABLE flag. Mount point pollution is possible."
-              /usr/bin/mount.quobyte --hostname ${NODENAME} \
-                --http-port 55000 --http-bind-address ${MY_POD_IP} -f \
+              /usr/bin/mount.quobyte --hostname ${CLIENT_HOSTNAME} \
+                --http-port ${QUOBYTE_HTTP_PORT} ${HTTP_BIND_OPTS} -f \
                 -d ${QUOBYTE_CLIENT_LOG_LEVEL} -l /dev/stdout ${OPTS} ${QUOBYTE_CLIENT_OPTS} \
                 --minidump-path /tmp/minidumps --allow-minidump-upload \
                 ${QUOBYTE_REGISTRY}/ ${QUOBYTE_MOUNT_POINT} ${ENABLE_ACCESS_CONTEXTS}
             fi
+        {{- with .Values.securityContext }}
         securityContext:
-          privileged: true
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
         volumeMounts:
           - name: quobyte-mount
             mountPath: {{ .Values.quobyte.volumeMountPoint | quote }}
             mountPropagation: Bidirectional
           - name: minidumps-dir
             mountPath: /tmp/minidumps
+          {{- with .Values.extraVolumeMounts }}
+          {{- toYaml . | nindent 10 }}
+          {{- end }}
         lifecycle:
           preStop:
             exec:
               command: ["/bin/bash", "-xc", "umount -l ${QUOBYTE_MOUNT_POINT}"]
       hostNetwork: {{ .Values.hostNetwork }}
-      dnsPolicy: ClusterFirstWithHostNet
+      {{- with .Values.dnsPolicy }}
+      dnsPolicy: {{ . }}
+      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -125,5 +221,7 @@ spec:
           path: {{ .Values.quobyte.volumeMountPoint | quote }}
       - name: minidumps-dir
         hostPath:
-          path: /var/lib/quobyte/.minidumps
-
+          path: {{ .Values.quobyte.minidumpsHostPath | quote }}
+      {{- with .Values.extraVolumes }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}

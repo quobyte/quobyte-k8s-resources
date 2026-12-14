@@ -1,44 +1,168 @@
 quobyte:
-  
+
   # Using access keys needs a valid Quobyte license
-  # See also: 
+  # See also:
   # https://docs.quobyte.com/docs/16/latest/access_keys.html#kubernetes-csi
   enableAccessKeys: "true"
-  
-  # Container image used 
-  clientImage: "quay.io/quobyte/quobyte-client:5" 
-  clientImagePullPolicy: "Always"
+
+  # DEPRECATED: use image.repository / image.tag instead.
+  # If set, this full image reference overrides the image.* values.
+  clientImage: ""
+  # DEPRECATED: use image.pullPolicy instead. Overrides image.pullPolicy if set.
+  clientImagePullPolicy: ""
   # Refers to the Quobyte major version. Just sets a label.
   clientVersion: "5"
 
-  # The target directory where Quobyte client mounts all Quobyte volumes. 
+  # The target directory where Quobyte client mounts all Quobyte volumes.
   clientMountPoint: "/home/quobyte/mounts"
-  # VolumeMountPoint is related to clientMountPoint, but one directory level below. 
+  # VolumeMountPoint is related to clientMountPoint, but one directory level below.
   volumeMountPoint: "/home/quobyte"
   # Command line arguments to pass to mount.quobyte client command
   ##clientOptions: "--rdma.enabled=true"
   clientOptions: ""
 
-  # Registry service address of a matching Quobyte cluster. Default is the k8s service name 
+  # Registry service address of a matching Quobyte cluster. Default is the k8s service name
   # of a Quobyte cluster installed in k8s.
-  # Can be set to a string of comma-separated DNS A-records or IP addressses or 
-  # a SRV-record  
+  # Can be set to a string of comma-separated DNS A-records or IP addressses or
+  # a SRV-record
   #registry: arecord1.example.com,arecord2.example.com,arecord3.example.com
   #registry: 192.168.2.1,192.168.2.2,192.168.2.3
   registry: _quobyte._tcp.quobyte.default.svc.cluster.local # Assumes Quobyte services are deployed in namespace "default".
 
+  # Client log level (passed to mount.quobyte -d).
+  logLevel: INFO
+  # HTTP port of the client status page and Prometheus endpoint. Exposed as hostPort.
+  httpPort: 55000
+  # Bind the HTTP endpoint to the pod IP (--http-bind-address). With hostNetwork
+  # the pod IP is the node's primary IP; set to false to listen on all interfaces.
+  httpBindPodIP: true
+  # Locked memory limit set via `ulimit -l` before starting the client
+  # (RDMA needs a high value). Can be a number in KiB or "unlimited".
+  memlockLimit: "10000000"
+  # If set, the client announces itself as "<nodeName><hostnameSuffix>"
+  # (e.g. ".example.com") and falls back to the host IP if that name does not resolve.
+  # If empty, the plain node name is used.
+  hostnameSuffix: ""
+  # Host path for client minidumps.
+  minidumpsHostPath: /var/lib/quobyte/.minidumps
+
+image:
+  repository: quay.io/quobyte/quobyte-client
+  # Defaults to the chart appVersion.
+  tag: ""
+  # If set, the image is referenced by digest and tag is ignored.
+  digest: ""
+  pullPolicy: Always
+
+imagePullSecrets: []
+# - name: my-registry-secret
+
+# Override the chart name used in labels.
+nameOverride: ""
+# Override the DaemonSet name. Defaults to "quobyte-client-ds".
+# Changing the name of an installed release creates a second DaemonSet that
+# competes for the same hostPort and mount point: uninstall the old one first.
+fullnameOverride: ""
+
+# Labels added to every resource rendered by this chart.
+commonLabels: {}
+# Annotations added to every resource rendered by this chart.
+commonAnnotations: {}
+
+daemonset:
+  # Extra labels / annotations on the DaemonSet object itself.
+  labels: {}
+  annotations: {}
+  # Rolling the client restarts the FUSE mount and breaks running workloads
+  # that use Quobyte volumes. OnDelete lets you roll nodes one by one when drained.
+  # updateStrategy:
+  #   type: OnDelete
+  updateStrategy: {}
+  minReadySeconds: 0
+  revisionHistoryLimit: 10
+
+# Extra labels / annotations on the client pods.
+podLabels: {}
+podAnnotations: {}
+
+metrics:
+  # Add prometheus.io/* scrape annotations to the pods.
+  prometheusAnnotations: true
+  # Create a prometheus-operator PodMonitor (requires the monitoring.coreos.com CRDs).
+  podMonitor:
+    enabled: false
+    # Defaults to the release namespace.
+    namespace: ""
+    labels: {}
+    annotations: {}
+    interval: ""
+    scrapeTimeout: ""
+    relabelings: []
+
+serviceAccount:
+  # Create a dedicated ServiceAccount for the client pods.
+  create: false
+  # Name of the ServiceAccount to use. Defaults to the chart name when created,
+  # otherwise to "default".
+  name: ""
+  labels: {}
+  annotations: {}
+  # The client does not talk to the Kubernetes API.
+  automountServiceAccountToken: false
+
+# Recommended for a node storage agent: "system-node-critical", so that the
+# client is the last pod to be evicted under node pressure.
+priorityClassName: ""
+
 # Enable this for numa node assignment.
 # Scheduler name value must match the installed scheduler plugin name
 # schedulerName: topology-aware-scheduler
+schedulerName: ""
+
 hostNetwork: false
-nodeSelector: {}
-resources:
+dnsPolicy: ClusterFirstWithHostNet
+
+# Pod-level security context.
+podSecurityContext: {}
+# Container security context. The client needs privileged mode for FUSE
+# mounts and Bidirectional mount propagation.
+securityContext:
+  privileged: true
+
+# terminationGracePeriodSeconds: 30
+terminationGracePeriodSeconds: null
+
+startupProbe: {}
+readinessProbe:
+  timeoutSeconds: 5
+  httpGet:
+    port: http-port
+    path: /
+livenessProbe:
+  initialDelaySeconds: 30
+  timeoutSeconds: 5
+  httpGet:
+    port: http-port
+    path: /
+
+resources: {}
   # For numa node assignment, the limits and requests should match exactly
   # limits:
   #   cpu: 4 # For numa node assignment, this should be an integer (4 is allowed but 4.5 is not allowed)
   #   memory: 6Gi
   # requests:
-  #   cpu: 4 
+  #   cpu: 4
   #   memory: 6Gi
+
+# Extra environment variables for the client container.
+extraEnv: []
+# - name: FOO
+#   value: bar
+extraEnvFrom: []
+extraVolumes: []
+extraVolumeMounts: []
+extraInitContainers: []
+
+nodeSelector: {}
 tolerations: []
 affinity: {}

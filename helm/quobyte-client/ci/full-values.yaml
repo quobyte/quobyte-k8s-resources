@@ -1,0 +1,61 @@
+# Exercises most chart options. Used by CI (helm lint / kube-score).
+quobyte:
+  enableAccessKeys: "false"
+  registry: "10.0.0.1,10.0.0.2,10.0.0.3"
+  clientOptions: "--rdma.enabled=true --cache-size=30G"
+  hostnameSuffix: ".example.com"
+  httpBindPodIP: false
+  memlockLimit: unlimited
+
+image:
+  repository: quay.io/quobyte/quobyte-client
+  tag: "5.3.3"
+
+commonLabels:
+  team: storage
+commonAnnotations:
+  owner: storage-team
+
+daemonset:
+  updateStrategy:
+    type: OnDelete
+
+podLabels:
+  example.com/workload: quobyte-client
+
+metrics:
+  podMonitor:
+    enabled: true
+    interval: 30s
+
+serviceAccount:
+  create: true
+
+priorityClassName: system-node-critical
+hostNetwork: true
+
+resources:
+  requests:
+    cpu: "4"
+    memory: 8Gi
+    ephemeral-storage: 1Gi
+  limits:
+    memory: 8Gi
+    ephemeral-storage: 2Gi
+
+extraEnv:
+  - name: EXAMPLE
+    value: "1"
+
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: node-role.kubernetes.io/worker
+              operator: Exists
+
+tolerations:
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule

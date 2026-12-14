@@ -2,10 +2,10 @@ apiVersion: v2
 appVersion: "5"
 description: Quobyte Client Helm Chart Deployment
 name: quobyte-client
-version: 0.3.9
+version: 0.4.0
 kubeVersion: "1.20-0 - 1.36-0"
 type: application
-icon: https://quobyte.github.io/quobyte-k8s-resources/images/quobyte.png 
+icon: https://quobyte.github.io/quobyte-k8s-resources/images/quobyte.png
 annotations:
   catalog.cattle.io/certified: partner
   catalog.cattle.io/release-name: quobyte-client
@@ -13,10 +13,10 @@ annotations:
 keywords:
 - quobyte
 - storage
-- client 
+- client
 - pvc
 - pv
-- mount 
-sources: 
+- mount
+sources:
 - https://github.com/quobyte/quobyte-k8s-resources
 
